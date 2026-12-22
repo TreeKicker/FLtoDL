@@ -3,23 +3,21 @@
 Exports access grants for selected SharePoint document libraries.
 
 .DESCRIPTION
-Connects to the SharePoint Online admin center with certificate-based app-only
-authentication, scans the root web of each site collection for document
-libraries whose titles appear in $LibraryNames, and exports library-level and
-unique file/folder permission assignments to CSV. SharePoint group members are
-expanded. Entra ID/security groups are reported as group grants because their
-membership is not expanded. Sharing links may appear as link/group grants and
-do not necessarily identify every person who can use the link.
+Connects interactively to the SharePoint Online admin center, scans each site
+collection's root web for document libraries whose titles appear in
+$LibraryNames, and exports library-level and unique file/folder permission
+assignments to CSV. SharePoint group members are expanded. Entra ID/security
+groups are reported as group grants because their membership is not expanded.
+Sharing links may appear as link/group grants and do not necessarily identify
+every person who can use the link.
 
 .EXAMPLE
 Edit the configuration values in the script, then run the script in PowerShell.
 
 .NOTES
-Requires PnP.PowerShell and a certificate-based Entra app registration with
-tenant-wide SharePoint application permissions sufficient to enumerate sites
-and read permissions (typically Sites.FullControl.All), with admin consent.
-Run in PowerShell 7. Confirm app-only authentication and tenant-wide permissions
-with your SharePoint/Entra administrators before use.
+Requires PnP.PowerShell and an Entra app registration configured for interactive
+sign-in. The signed-in account must have sufficient SharePoint permissions to
+enumerate sites and read the requested permissions. Run in PowerShell 7.
 #>
 
 # Required module install (run once in PowerShell 7):
@@ -32,7 +30,6 @@ $ErrorActionPreference = 'Stop'
 $Tenant = 'YOUR_TENANT.onmicrosoft.com'
 $AdminUrl = 'https://YOUR_TENANT-admin.sharepoint.com'
 $ClientId = '00000000-0000-0000-0000-000000000000'
-$CertificateThumbprint = 'REPLACE_WITH_CERTIFICATE_THUMBPRINT'
 $InternalDomains = @(
     'YOUR_INTERNAL_DOMAIN.com'
 )
@@ -46,16 +43,13 @@ $LibraryNames = @(
 )
 
 if ($Tenant -match 'YOUR_TENANT' -or $AdminUrl -match 'YOUR_TENANT' -or
-    $CertificateThumbprint -match '^REPLACE_' -or $InternalDomains -contains 'YOUR_INTERNAL_DOMAIN.com') {
-    throw 'Edit the tenant, admin URL, certificate thumbprint, and internal domain values in the configuration section before running.'
+    $InternalDomains -contains 'YOUR_INTERNAL_DOMAIN.com') {
+    throw 'Edit the tenant, admin URL, and internal domain values in the configuration section before running.'
 }
 
 $parsedClientId = [guid]::Empty
 if (-not [guid]::TryParse($ClientId, [ref]$parsedClientId) -or $parsedClientId -eq [guid]::Empty) {
     throw 'Set $ClientId in the configuration section to your Entra app registration client ID.'
-}
-if ($CertificateThumbprint -notmatch '^[A-Fa-f0-9]{40}$') {
-    throw 'Set $CertificateThumbprint in the configuration section to the 40-character certificate thumbprint.'
 }
 
 if (-not (Get-Module -ListAvailable -Name PnP.PowerShell)) {
@@ -76,10 +70,10 @@ if ($normalizedDomains.Count -eq 0) {
 
 $results = New-Object 'System.Collections.Generic.List[object]'
 $siteConnectionParameters = @{
-    ClientId              = $ClientId
-    Tenant                = $Tenant
-    Thumbprint            = $CertificateThumbprint
-    ErrorAction           = 'Stop'
+    ClientId    = $ClientId
+    Tenant      = $Tenant
+    Interactive = $true
+    ErrorAction = 'Stop'
 }
 
 function Get-UserClassification {
