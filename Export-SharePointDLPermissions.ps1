@@ -9,7 +9,9 @@ $LibraryNames, and exports library-level and unique file/folder permission
 assignments to CSV. SharePoint group members are expanded. Entra ID/security
 groups and sharing links are retained as unresolved grants because their
 membership or users cannot be determined. Principals classified as internal
-are omitted; external and unresolved permissions are reported.
+are omitted; external and unresolved permissions are reported. By default,
+unique file/folder permissions are included; set $IncludeItemLevelPermissions
+to $false to scan library-level permissions only.
 
 .EXAMPLE
 Edit the configuration values in the script, then run the script in PowerShell.
@@ -35,6 +37,8 @@ $InternalDomains = @(
 )
 $OutputPath = Join-Path $PSScriptRoot 'SharePoint-WIP-PIW-permissions.csv'
 $IncludeOneDriveSites = $false
+# Set to $false for library-level permissions only; $true also scans unique item permissions.
+$IncludeItemLevelPermissions = $true
 
 # Add or remove exact document library titles to scan.
 $LibraryNames = @(
@@ -266,7 +270,13 @@ if ($IncludeOneDriveSites) {
     $tenantSiteParameters.IncludeOneDriveSites = $true
 }
 $sites = @(Get-PnPTenantSite @tenantSiteParameters)
-Write-Host "Found $($sites.Count) site collections. Scanning for libraries: $($LibraryNames -join ', ')..."
+$itemScanDescription = if ($IncludeItemLevelPermissions) {
+    'including unique file/folder permissions'
+}
+else {
+    'library-level permissions only'
+}
+Write-Host "Found $($sites.Count) site collections. Scanning for libraries: $($LibraryNames -join ', ') ($itemScanDescription)..."
 
 $siteNumber = 0
 foreach ($site in $sites) {
@@ -306,41 +316,43 @@ foreach ($site in $sites) {
                     -SiteUrl $web.Url -LibraryTitle $library.Title -LibraryUrl $libraryUrl `
                     -ScopeType 'Library' -ScopeName $library.Title -PermissionOrigin $permissionOrigin
 
-                $items = @(
-                    Get-PnPListItem -List $library.Id -PageSize 1000 `
-                        -Fields 'FileRef', 'FileLeafRef', 'FSObjType' -ErrorAction Stop
-                )
-                foreach ($item in $items) {
-                    try {
-                        $null = Get-PnPProperty -ClientObject $item -Property HasUniqueRoleAssignments
-                        if (-not $item.HasUniqueRoleAssignments) {
-                            continue
-                        }
+                if ($IncludeItemLevelPermissions) {
+                    $items = @(
+                        Get-PnPListItem -List $library.Id -PageSize 1000 `
+                            -Fields 'FileRef', 'FileLeafRef', 'FSObjType' -ErrorAction Stop
+                    )
+                    foreach ($item in $items) {
+                        try {
+                            $null = Get-PnPProperty -ClientObject $item -Property HasUniqueRoleAssignments
+                            if (-not $item.HasUniqueRoleAssignments) {
+                                continue
+                            }
 
-                        $isFolder = [int]$item['FSObjType'] -eq 1
-                        $scopeType = if ($isFolder) { 'Folder' } else { 'File' }
-                        $scopeName = [string]$item['FileLeafRef']
-                        if ([string]::IsNullOrWhiteSpace($scopeName)) {
-                            $scopeName = [string]$item['FileRef']
-                        }
-                        $itemUrl = [string]$item['FileRef']
-                        $itemId = [string]$item.Id
+                            $isFolder = [int]$item['FSObjType'] -eq 1
+                            $scopeType = if ($isFolder) { 'Folder' } else { 'File' }
+                            $scopeName = [string]$item['FileLeafRef']
+                            if ([string]::IsNullOrWhiteSpace($scopeName)) {
+                                $scopeName = [string]$item['FileRef']
+                            }
+                            $itemUrl = [string]$item['FileRef']
+                            $itemId = [string]$item.Id
 
-                        Add-ScopePermissions -SecurableObject $item -SiteTitle $siteTitle `
-                            -SiteUrl $web.Url -LibraryTitle $library.Title -LibraryUrl $libraryUrl `
-                            -ScopeType $scopeType -ScopeName $scopeName -ItemId $itemId `
-                            -ItemUrl $itemUrl -PermissionOrigin 'Unique'
-                    }
-                    catch {
-                        $message = "Could not inspect item ID $($item.Id): $($_.Exception.Message)"
-                        Write-Warning "$($web.Url) - $($library.Title) - $message"
-                        Add-ReportRow -RecordType 'ScanError' -SiteTitle $siteTitle -SiteUrl $web.Url `
-                            -LibraryTitle $library.Title -LibraryUrl $libraryUrl -ScopeType 'Item' `
-                            -ScopeName '' -ItemId ([string]$item.Id) -ItemUrl ([string]$item['FileRef']) `
-                            -GrantPrincipal '' -GrantPrincipalType '' -GrantPrincipalLogin '' `
-                            -RecipientName '' -RecipientEmail '' -RecipientLogin '' -RecipientType '' `
-                            -Classification 'Not evaluated' -PermissionLevels '' -PermissionOrigin '' `
-                            -ScanStatus 'Failed' -Details $message
+                            Add-ScopePermissions -SecurableObject $item -SiteTitle $siteTitle `
+                                -SiteUrl $web.Url -LibraryTitle $library.Title -LibraryUrl $libraryUrl `
+                                -ScopeType $scopeType -ScopeName $scopeName -ItemId $itemId `
+                                -ItemUrl $itemUrl -PermissionOrigin 'Unique'
+                        }
+                        catch {
+                            $message = "Could not inspect item ID $($item.Id): $($_.Exception.Message)"
+                            Write-Warning "$($web.Url) - $($library.Title) - $message"
+                            Add-ReportRow -RecordType 'ScanError' -SiteTitle $siteTitle -SiteUrl $web.Url `
+                                -LibraryTitle $library.Title -LibraryUrl $libraryUrl -ScopeType 'Item' `
+                                -ScopeName '' -ItemId ([string]$item.Id) -ItemUrl ([string]$item['FileRef']) `
+                                -GrantPrincipal '' -GrantPrincipalType '' -GrantPrincipalLogin '' `
+                                -RecipientName '' -RecipientEmail '' -RecipientLogin '' -RecipientType '' `
+                                -Classification 'Not evaluated' -PermissionLevels '' -PermissionOrigin '' `
+                                -ScanStatus 'Failed' -Details $message
+                        }
                     }
                 }
             }
