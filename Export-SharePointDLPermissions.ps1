@@ -7,9 +7,9 @@ Connects interactively to the SharePoint Online admin center, scans each site
 collection's root web for document libraries whose titles appear in
 $LibraryNames, and exports library-level and unique file/folder permission
 assignments to CSV. SharePoint group members are expanded. Entra ID/security
-groups are reported as group grants because their membership is not expanded.
-Sharing links may appear as link/group grants and do not necessarily identify
-every person who can use the link.
+groups and sharing links are retained as unresolved grants because their
+membership or users cannot be determined. Principals classified as internal
+are omitted; external and unresolved permissions are reported.
 
 .EXAMPLE
 Edit the configuration values in the script, then run the script in PowerShell.
@@ -132,6 +132,10 @@ function Add-ReportRow {
         [string]$ScanStatus,
         [string]$Details
     )
+
+    if ($RecordType -eq 'Permission' -and $Classification -eq 'Internal') {
+        return
+    }
 
     $results.Add([pscustomobject]@{
         RecordType           = $RecordType
@@ -388,6 +392,14 @@ if ($results.Count -eq 0) {
     Set-Content -LiteralPath $OutputPath -Value $header -Encoding UTF8
 }
 
-$errorCount = @($results | Where-Object { $_.RecordType -eq 'ScanError' -or $_.ScanStatus -eq 'GroupMembersUnavailable' }).Count
+$externalCount = @($results | Where-Object {
+    $_.RecordType -eq 'Permission' -and $_.Classification -eq 'External'
+}).Count
+$unresolvedCount = @($results | Where-Object {
+    $_.RecordType -eq 'Permission' -and $_.Classification -ne 'External'
+}).Count
+$scanErrorCount = @($results | Where-Object { $_.RecordType -eq 'ScanError' }).Count
 Write-Host "Exported $($results.Count) rows to $OutputPath"
-Write-Host "Rows requiring review (scan errors or unexpanded SharePoint groups): $errorCount"
+Write-Host "Confirmed external permission rows: $externalCount"
+Write-Host "Unresolved permission rows requiring review: $unresolvedCount"
+Write-Host "Scan errors: $scanErrorCount"
