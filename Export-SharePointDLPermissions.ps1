@@ -4,14 +4,14 @@ Exports access grants for selected SharePoint document libraries.
 
 .DESCRIPTION
 Connects interactively to the SharePoint Online admin center, scans each site
-collection's root web for document libraries whose titles appear in
-$LibraryNames, and exports library-level and unique file/folder permission
-assignments to CSV. SharePoint group members are expanded. Entra ID/security
-groups and sharing links are retained as unresolved grants because their
-membership or users cannot be determined. Principals classified as internal
-are omitted; external and unresolved permissions are reported. By default,
-unique file/folder permissions are included; set $IncludeItemLevelPermissions
-to $false to scan library-level permissions only.
+collection's root web for selected document libraries and exports library-level
+and unique file/folder permission assignments to CSV. SharePoint group members
+are expanded. Entra ID/security groups and sharing links are retained as
+unresolved grants because their membership or users cannot be determined.
+Principals classified as internal are omitted; external and unresolved
+permissions are reported. By default, unique file/folder permissions are
+included; set $IncludeItemLevelPermissions to $false to scan library-level
+permissions only.
 
 .EXAMPLE
 Edit the configuration values in the script, then run the script in PowerShell.
@@ -40,7 +40,7 @@ $IncludeOneDriveSites = $false
 # Set to $false for library-level permissions only; $true also scans unique item permissions.
 $IncludeItemLevelPermissions = $true
 
-# Add or remove exact document library titles to scan.
+# Set to @() or $null to scan all document libraries; otherwise list exact titles.
 $LibraryNames = @(
     'WIP',
     'PIW'
@@ -50,6 +50,7 @@ if ($Tenant -match 'YOUR_TENANT' -or $AdminUrl -match 'YOUR_TENANT' -or
     $InternalDomains -contains 'YOUR_INTERNAL_DOMAIN.com') {
     throw 'Edit the tenant, admin URL, and internal domain values in the configuration section before running.'
 }
+$allDocumentLibraries = $null -eq $LibraryNames -or $LibraryNames.Count -eq 0
 
 $parsedClientId = [guid]::Empty
 if (-not [guid]::TryParse($ClientId, [ref]$parsedClientId) -or $parsedClientId -eq [guid]::Empty) {
@@ -276,7 +277,13 @@ $itemScanDescription = if ($IncludeItemLevelPermissions) {
 else {
     'library-level permissions only'
 }
-Write-Host "Found $($sites.Count) site collections. Scanning for libraries: $($LibraryNames -join ', ') ($itemScanDescription)..."
+$libraryScanDescription = if ($allDocumentLibraries) {
+    'all document libraries'
+}
+else {
+    "libraries: $($LibraryNames -join ', ')"
+}
+Write-Host "Found $($sites.Count) site collections. Scanning $libraryScanDescription ($itemScanDescription)..."
 
 $siteNumber = 0
 foreach ($site in $sites) {
@@ -296,7 +303,10 @@ foreach ($site in $sites) {
 
         $libraries = @(
             Get-PnPList -ErrorAction Stop |
-                Where-Object { $_.BaseTemplate -eq 101 -and $LibraryNames -contains $_.Title }
+                Where-Object {
+                    $_.BaseTemplate -eq 101 -and
+                    ($allDocumentLibraries -or $LibraryNames -contains $_.Title)
+                }
         )
 
         foreach ($library in $libraries) {
