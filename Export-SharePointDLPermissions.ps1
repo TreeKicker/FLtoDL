@@ -303,7 +303,7 @@ foreach ($site in $sites) {
                     -ScopeType 'Library' -ScopeName $library.Title -PermissionOrigin $permissionOrigin
 
                 $items = @(
-                    Get-PnPListItem -List $library -PageSize 1000 `
+                    Get-PnPListItem -List $library.Id -PageSize 1000 `
                         -Fields 'FileRef', 'FileLeafRef', 'FSObjType' -ErrorAction Stop
                 )
                 foreach ($item in $items) {
